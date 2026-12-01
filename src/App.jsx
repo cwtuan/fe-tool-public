@@ -1,86 +1,85 @@
-import { useState, useId, useTransition, use } from 'react'
+import { useEffect, useOptimistic, useActionState, useState } from 'react'
 import './App.css'
 
-function ResourceDisplay({ resource }) {
-  const data = use(resource)
-  return <p>Loaded: {data}</p>
+let nextId = 0
+
+async function greetAction(_previousState, formData) {
+  const name = String(formData.get('name') ?? '').trim()
+  await new Promise(resolve => setTimeout(resolve, 600))
+
+  if (!name) {
+    return { error: 'Please enter a name.', name: '', at: 0 }
+  }
+
+  return { error: '', name, at: Date.now() }
 }
 
-function createResource(value) {
-  let status = 'pending'
-  let result
-  const promise = new Promise((resolve) =>
-    setTimeout(() => {
-      status = 'success'
-      result = `Data for "${value}" fetched at ${new Date().toLocaleTimeString()}`
-      resolve()
-    }, 500)
+function GreetingDemo() {
+  const [state, formAction, isPending] = useActionState(greetAction, {
+    error: '',
+    name: '',
+    at: 0
+  })
+  const [greetings, setGreetings] = useState([])
+  const [optimisticGreetings, addOptimisticGreeting] = useOptimistic(
+    greetings,
+    (current, greeting) => [...current, greeting]
   )
-  return {
-    read() {
-      if (status === 'pending') throw promise
-      if (status === 'success') return result
+
+  useEffect(() => {
+    if (!state.name) return
+
+    setGreetings(current => [
+      ...current,
+      {
+        id: `saved-${nextId++}`,
+        label: `Hello, ${state.name}!`,
+        optimistic: false
+      }
+    ])
+  }, [state])
+
+  const handleAction = formData => {
+    const name = String(formData.get('name') ?? '').trim()
+
+    if (name) {
+      addOptimisticGreeting({
+        id: `optimistic-${nextId++}`,
+        label: `Hello, ${name}! (saving...)`,
+        optimistic: true
+      })
     }
-  }
-}
 
-function App() {
-  const [query, setQuery] = useState('')
-  const [isPending, startTransition] = useTransition()
-  const id = useId()
-  const [resource, setResource] = useState(null)
-
-  const items = Array.from({ length: 1000 }, (_, i) => `Item ${i + 1}`)
-
-  const filteredItems = items.filter(item =>
-    item.toLowerCase().includes(query.toLowerCase())
-  )
-
-  const handleChange = (e) => {
-    startTransition(() => {
-      setQuery(e.target.value)
-    })
-  }
-
-  const handleFetch = () => {
-    startTransition(() => {
-      setResource(createResource(query || 'default'))
-    })
+    formAction(formData)
   }
 
   return (
-    <div className="App">
-      <h1>React 19 Features Demo</h1>
-      <div>
-        <label htmlFor={id}>Search items: </label>
-        <input
-          id={id}
-          type="text"
-          value={query}
-          onChange={handleChange}
-          placeholder="Type to filter..."
-        />
-        <button onClick={handleFetch} style={{ marginLeft: '10px' }}>
-          Fetch Data
+    <section>
+      <h2>useActionState + useOptimistic</h2>
+      <form action={handleAction}>
+        <label htmlFor="greeting-name">Your name: </label>
+        <input id="greeting-name" name="name" placeholder="Ada" />
+        <button type="submit" disabled={isPending}>
+          {isPending ? 'Saving...' : 'Greet'}
         </button>
-        <label htmlFor={`${id}-checkbox`} style={{ marginLeft: '20px' }}>
-          <input id={`${id}-checkbox`} type="checkbox" />
-          Option {id}
-        </label>
-      </div>
-      {isPending ? (
-        <p>Loading...</p>
-      ) : (
-        <ul style={{ maxHeight: '300px', overflowY: 'auto' }}>
-          {filteredItems.slice(0, 50).map((item, i) => (
-            <li key={i}>{item}</li>
-          ))}
-        </ul>
-      )}
-      <p>Total matches: {filteredItems.length}</p>
-      {resource && <ResourceDisplay resource={resource} />}
-    </div>
+      </form>
+      {state.error && <p role="alert">{state.error}</p>}
+      <ul>
+        {optimisticGreetings.map(greeting => (
+          <li key={greeting.id} style={{ opacity: greeting.optimistic ? 0.6 : 1 }}>
+            {greeting.label}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
-export default App
+export default function App() {
+  return (
+    <div className="App">
+      <h1>React 19 Simple Demo</h1>
+      <GreetingDemo />
+    </div>
+  )
+}
